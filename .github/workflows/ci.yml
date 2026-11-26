@@ -29,5 +29,5 @@ jobs:
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
       - run: uv run --locked pytest -q
-      - run: uv run --locked ejaan README.md docs
+      - run: uv run --locked ejaan
       - run: uv build

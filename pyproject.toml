@@ -31,6 +31,9 @@ fallback_version = "0.1.0.dev0"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ejaan"]
 
+[tool.ejaan]
+include = ["README.md", "CHANGELOG.md", "docs"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
