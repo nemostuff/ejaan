@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from ejaan import Finding
-from ejaan.cli import main
+from ejaan.cli import _read, main
 from ejaan.fix import write_atomic
 from ejaan.report import FileReport, render
 
@@ -168,7 +168,7 @@ def test_read_only_file_is_not_replaced():
 def test_atomic_write_detects_changed_file():
     path = Path("watched.md")
     path.write_text("praktek")
-    original = path.stat()
+    _, original = _read(path)
     path.write_text("edited by user")
     with pytest.raises(OSError, match="berkas berubah"):
         write_atomic(path, b"praktik", original)
@@ -176,21 +176,55 @@ def test_atomic_write_detects_changed_file():
     assert sorted(p.name for p in path.parent.iterdir()) == [".git", "watched.md"]
 
 
-def test_fix_accepts_different_ctime_for_path_and_descriptor(monkeypatch):
-    path = Path("laporan.md")
+def test_atomic_write_checks_descriptor_when_path_snapshot_is_unchanged(monkeypatch):
+    path = Path("watched.md")
+    path.write_bytes(b"praktek")
+    _, original = _read(path)
+    path.write_bytes(b"edited by user")
+    real_lstat = Path.lstat
+    monkeypatch.setattr(
+        Path, "lstat", lambda item: original.path_stat if item == path else real_lstat(item)
+    )
+    with pytest.raises(OSError, match="berkas berubah"):
+        write_atomic(path, b"praktik", original)
+    assert path.read_bytes() == b"edited by user"
+    assert sorted(item.name for item in path.parent.iterdir()) == [".git", "watched.md"]
+
+
+@pytest.mark.parametrize("suffix", [".md", ".cmd"])
+def test_fix_accepts_different_path_and_descriptor_metadata(monkeypatch, suffix):
+    path = Path("laporan" + suffix)
     path.write_bytes(b"praktek")
     original_fstat = os.fstat
 
     def descriptor_stat(fd):
         result = original_fstat(fd)
+        mode = result.st_mode ^ stat.S_IXUSR if suffix == ".cmd" else result.st_mode
         return os.stat_result(
-            tuple(result),
+            (mode, *tuple(result)[1:]),
             {"st_mtime_ns": result.st_mtime_ns, "st_ctime_ns": result.st_ctime_ns + 1_000},
         )
 
     monkeypatch.setattr(os, "fstat", descriptor_stat)
     assert main(["--no-config", str(path), "--fix"]) == 0
     assert path.read_bytes() == b"praktik"
+
+
+def test_read_rejects_different_file_at_open(monkeypatch):
+    path = Path("watched.md")
+    path.write_bytes(b"praktek")
+    replacement = Path("replacement.md")
+    replacement.write_bytes(b"analisa")
+    real_open = os.open
+
+    def replace_then_open(name, flags):
+        replacement.replace(name)
+        return real_open(name, flags)
+
+    monkeypatch.setattr(os, "open", replace_then_open)
+    with pytest.raises(OSError, match="berkas berubah sebelum dibaca"):
+        _read(path)
+    assert path.read_bytes() == b"analisa"
 
 
 def test_fix_refuses_to_break_hard_links(capsys):

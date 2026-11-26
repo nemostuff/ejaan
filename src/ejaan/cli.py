@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from .config import Config, ConfigError, load_config, validate_rules
-from .fix import apply_fixes, file_fingerprint, write_atomic
+from .fix import FileSnapshot, apply_fixes, file_fingerprint, open_for_read, write_atomic
 from .report import FileReport, render, terminal_text
 from .rules import RULES, DirectiveError, Finding, Severity, check_text
 
@@ -22,12 +22,6 @@ _SKIP_DIRECTORIES = set(
 )
 _MAX_BYTES = 1024 * 1024
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
-_READ_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_BINARY", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_NONBLOCK", 0)
-)
 
 
 class _Parser(argparse.ArgumentParser):
@@ -139,15 +133,15 @@ def _paths(
     return sorted(chosen.items(), key=lambda item: item[1].as_posix()), errors
 
 
-def _read(path: Path) -> tuple[bytes, os.stat_result]:
+def _read(path: Path) -> tuple[bytes, FileSnapshot] | None:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
         raise OSError("bukan berkas biasa")
     if info.st_size > _MAX_BYTES:
-        return b"", info
-    with os.fdopen(os.open(path, _READ_FLAGS), "rb") as stream:
+        return None
+    with open_for_read(path) as stream:
         opened = os.fstat(stream.fileno())
-        # Windows can report different ctime values for a path and its open descriptor.
+        # Windows path and descriptor metadata can disagree on ctime and mode.
         if (
             not stat.S_ISREG(opened.st_mode)
             or not os.path.samestat(info, opened)
@@ -157,7 +151,7 @@ def _read(path: Path) -> tuple[bytes, os.stat_result]:
         content = stream.read(_MAX_BYTES + 1)
         if file_fingerprint(os.fstat(stream.fileno())) != file_fingerprint(opened):
             raise OSError("berkas berubah selama dibaca")
-        return content, info
+        return content, FileSnapshot(info, opened)
 
 
 def _unified_diff(path: str, before: str, after: str) -> str:
@@ -204,11 +198,12 @@ def main(argv: list[str] | None = None) -> int:
     for real, logical in paths:
         path = _display(logical, cwd)
         try:
-            raw, info = _read(real)
-            if max(info.st_size, len(raw)) > _MAX_BYTES or b"\0" in raw[:8192]:
+            source = _read(real)
+            if source is None or len(source[0]) > _MAX_BYTES or b"\0" in source[0][:8192]:
                 if args.verbose:
                     _error(f"lewati {path}: berkas biner atau lebih besar dari 1 MiB")
                 continue
+            raw, snapshot = source
             encoding = "utf-8-sig" if raw.startswith(codecs.BOM_UTF8) else "utf-8"
             text = raw.decode(encoding)
 
@@ -230,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
                         proposed = True
                     else:
                         remaining = check(fixed)
-                        write_atomic(real, fixed.encode(encoding), info)
+                        write_atomic(real, fixed.encode(encoding), snapshot)
                         text, findings = fixed, remaining
                         if any(item.replacement is not None for item in remaining):
                             _error(f"{path}: masih ada perbaikan otomatis setelah satu lintasan")
