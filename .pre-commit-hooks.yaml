@@ -1,0 +1,10 @@
+- id: ejaan
+  name: ejaan
+  entry: ejaan
+  language: python
+  files: \.(md|markdown|mdown|txt)$
+- id: ejaan-fix
+  name: ejaan (fix)
+  entry: ejaan --fix
+  language: python
+  files: \.(md|markdown|mdown|txt)$
