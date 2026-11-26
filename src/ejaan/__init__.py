@@ -1,0 +1,1 @@
+"""Pemeriksa ejaan bahasa Indonesia."""
