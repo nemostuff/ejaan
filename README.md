@@ -97,10 +97,12 @@ uv run pytest
 uv build
 ```
 
-Untuk melaporkan false positive, sertakan ID aturan dan potongan teks yang
-dapat mereproduksinya. Panduan data tersedia di [dokumen aturan](docs/aturan.md).
+Untuk melaporkan false positive atau mengusulkan pasangan kata, lihat
+[panduan kontribusi](CONTRIBUTING.md).
 Lisensi: [MIT](LICENSE).
 
-Rilis memakai workflow `Release` yang dijalankan manual untuk tag versi yang
-sudah ada. Sebelum rilis pertama, cek ulang nama `ejaan` di PyPI dan siapkan
-Trusted Publishing untuk environment `pypi`.
+Rilis memakai workflow `Release` yang dijalankan manual dari `main` untuk
+tag versi yang sudah ada. Sebelum rilis pertama, cek ulang nama `ejaan` dan
+daftarkan Trusted Publisher di PyPI untuk `nemostuff/ejaan`, workflow
+`release.yml`, dan environment `pypi`. Buat environment tersebut di GitHub
+dan batasi deployment ke `main`; verifikasi CI pada commit yang akan dirilis.

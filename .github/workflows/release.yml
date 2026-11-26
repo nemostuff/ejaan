@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Validate tag
@@ -22,13 +23,20 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      - name: Check the package version against the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: 'test "$(uv run --locked ejaan --version)" = "ejaan ${TAG#v}"'
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
       - run: uv run --locked pytest -q
+      - run: uv run --locked ejaan
       - run: uv build
       - run: uvx twine check --strict dist/*
       - uses: actions/upload-artifact@v6

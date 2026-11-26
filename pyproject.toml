@@ -11,6 +11,18 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
+keywords = ["ejaan", "indonesian", "lint", "markdown"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Natural Language :: Indonesian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Text Processing :: Linguistic",
+]
 
 [project.scripts]
 ejaan = "ejaan.cli:run"
@@ -32,7 +44,7 @@ fallback_version = "0.1.0.dev0"
 packages = ["src/ejaan"]
 
 [tool.ejaan]
-include = ["README.md", "CHANGELOG.md", "docs"]
+include = ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "docs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
