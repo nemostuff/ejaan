@@ -23,6 +23,9 @@ from ejaan.mask import Directive, mask_text
         ("awal <https://example.com/salah> akhir", "<https://example.com/salah>"),
         ("awal salah@example.com, akhir", "salah@example.com"),
         ("[awal](dir/a(salah).md) akhir", "](dir/a(salah).md)"),
+        ('[awal](<a)b> "salah ) salah") akhir', '](<a)b> "salah ) salah")'),
+        ("[awal](path 'salah ) salah') akhir", "](path 'salah ) salah')"),
+        ("[awal](path (salah (salah))) akhir", "](path (salah (salah)))"),
         ("[awal][salah] akhir", "][salah]"),
         ("awal\n[salah]: /url\nakhir", "[salah]: /url"),
         ("awal\n| :--- | ---: |\nakhir", "| :--- | ---: |"),
@@ -85,3 +88,9 @@ def test_preserves_offsets_and_line_endings():
         assert len(text) == len(masked)
         for original, char in zip(text, masked, strict=True):
             assert char == original or original not in "\r\n" and char == "\0"
+
+
+def test_deep_quote_prefix_and_unclosed_link():
+    prefix = "> " * 5_000
+    assert mask_text(prefix + "akhir").text == prefix + "akhir"
+    assert mask_text("[awal" + "](" * 10_000 + "\nakhir").text.endswith("\nakhir")

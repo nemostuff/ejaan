@@ -1,10 +1,12 @@
 """Protect non-prose spans without shifting source offsets."""
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
+_NEWLINE = re.compile(r"\r\n|\r|\n")
 _FRONTMATTER = re.compile(r"(?P<marker>---|\+\+\+)[ \t]*(?:\r\n|\r|\n)")
-_BLOCK_PREFIX = r"(?<![^\r\n])(?: {0,3}>[ \t]?)* {0,3}"
+_BLOCK_PREFIX = r"(?<![^\r\n])(?> {0,3}>[ \t]?)* {0,3}"
 _FENCE = re.compile(
     rf"{_BLOCK_PREFIX}(?:(?:[-+*]|\d+[.)])[ \t]+)?"
     r"(?P<marker>`{3,}|~{3,})(?P<info>[^\r\n]*)"
@@ -16,12 +18,14 @@ _TABLE = (
 _REFERENCE = rf"{_BLOCK_PREFIX}\[(?!\^)[^\]\r\n]+\]:[ \t]*\S[^\r\n]*"
 _LINK_REFERENCE = r"\]\[[^\]\r\n]*\]"
 _LINK = r"\]\("
+_BRACKET = r"\[(?:\\[^\r\n]|[^\[\]\\\r\n])+\](?!\(|\[[^\]\r\n]+\])"
+_ENTITY = r"&(?:#[0-9]{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});"
 _URL = r"(?<![\w/])(?:https?://|ftp://|www\.)[^\s<>`\"']+"
-_EMAIL = r"(?<![\w.])[\w.!#$%&'*+/=?^_`{|}~-]+@[\w-]+(?:\.[\w-]+)+"
+_EMAIL = r"(?<![\w.])\w[\w.!#$%&'*+/=?^_`{|}~-]*@[\w-]+(?:\.[\w-]+)+"
 _HTML = r"</?[A-Za-z][\w:-]*(?=[\s/>])(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>"
 _RAW_HTML = re.compile(r"<(script|style|pre|code|textarea)(?=[\s/>])", re.IGNORECASE)
 _PATH = (
-    r"(?<![\w/])(?:[\w.-]+/)*[\w-]+(?:\.[\w-]+)*"
+    r"(?<![\w./-])(?:[\w.-]+/)*[\w-]+(?:\.[\w-]+)*"
     r"\.(?:md|markdown|mdown|txt|py|js|json|toml|ya?ml|html|css|svg|png|jpe?g|pdf|tex)"
     r"(?![\w./-])"
 )
@@ -31,6 +35,7 @@ _MARKDOWN = re.compile(
     r"|(?P<comment><!--)|(?P<code>`+)"
     rf"|(?P<autolink><(?:{_URL}|{_EMAIL})>)|(?P<html>{_HTML})"
     rf"|(?P<ref>{_LINK_REFERENCE})|(?P<link>{_LINK})"
+    rf"|(?P<bracket>{_BRACKET})|(?P<entity>{_ENTITY})"
     r"|(?P<tex_comment>(?<![^\r\n])[ \t]*%[^\r\n]*)"
     r"|(?P<environment>\\begin\{(?:verbatim\*?|lstlisting)\})"
     r"|(?P<math>\\\[|\\\(|(?<!\$)\$\$(?!\$)|(?<!\$)\$(?![\s$]))"
@@ -44,6 +49,20 @@ _DIRECTIVE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _TEX_ARGUMENTS = {"\\url": 1, "\\href": 2, "\\cite": 1, "\\ref": 1, "\\label": 1}
 _CODE_BOUNDARY = re.compile(rf"(?:\r\n|\r(?!\n)|\n)[ \t]*(?=\r|\n)|{_FENCE.pattern}")
 _BACKTICKS = re.compile(r"`+")
+INDENTED = re.compile(r"(?> {0,3}>[ \t]?)*(?: {4}|\t)")
+_INLINE_MATH = re.compile(r"(?:\\[^\r\n]|[^\\$\r\n])+?(?<!\s)\$(?![\d$])")
+_MATH_CLOSERS = {
+    opening: re.compile(r"(?<!\\)" + re.escape(closing))
+    for opening, closing in (("$$", "$$"), (r"\[", r"\]"), (r"\(", r"\)"))
+}
+_LINK_SPACE = re.compile(r"[ \t]*")
+_ANGLE_DESTINATION = re.compile(r"<(?:\\[^\r\n]|[^<>\\\r\n])*>")
+_QUOTED_TITLE = {
+    delimiter: re.compile(
+        re.escape(delimiter) + rf"(?:\\[^\r\n]|[^{delimiter}\\\r\n])*" + re.escape(delimiter)
+    )
+    for delimiter in ('"', "'")
+}
 
 
 @dataclass(frozen=True)
@@ -78,6 +97,50 @@ def _balanced(text: str, start: int, opening: str, closing: str) -> int | None:
     return None
 
 
+def _link_end(text: str, start: int) -> int:
+    newline = _NEWLINE.search(text, start)
+    limit = newline.start() if newline else len(text)
+    end = _LINK_SPACE.match(text, start).end()
+    if end < limit and text[end] == "<":
+        angle = _ANGLE_DESTINATION.match(text, end, limit)
+        if not angle:
+            return limit
+        end = angle.end()
+    else:
+        depth = 0
+        while end < limit:
+            char = text[end]
+            if char == "\\" and end + 1 < limit:
+                end += 2
+                continue
+            if char in " \t":
+                if depth:
+                    return limit
+                break
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                if not depth:
+                    return end + 1
+                depth -= 1
+            end += 1
+    title = _LINK_SPACE.match(text, end).end()
+    if title > end and title < limit:
+        delimiter = text[title]
+        if delimiter in _QUOTED_TITLE:
+            quoted = _QUOTED_TITLE[delimiter].match(text, title, limit)
+            if not quoted:
+                return limit
+            title = quoted.end()
+        elif delimiter == "(":
+            title_end = _balanced(text, title, "(", ")")
+            if title_end is None:
+                return limit
+            title = title_end
+    end = _LINK_SPACE.match(text, title).end()
+    return end + 1 if end < limit and text[end] == ")" else limit
+
+
 def _trim_url(value: str) -> int:
     value = value.rstrip(".,;:!?…")
     for opening, closing in (("(", ")"), ("[", "]"), ("{", "}")):
@@ -104,12 +167,12 @@ def _code_end(text: str, start: int, size: int) -> int | None:
 
 
 def _math_end(text: str, start: int, opening: str) -> int | None:
-    if opening == "$":
-        match = re.match(r"(?:\\[^\r\n]|[^\\$\r\n])+?(?<!\s)\$(?![\d$])", text[start:])
-        return start + match.end() if match else None
-    closing = {"$$": "$$", r"\[": r"\]", r"\(": r"\)"}[opening]
-    match = re.search(r"(?<!\\)" + re.escape(closing), text[start:])
-    return start + match.end() if match else None
+    match = (
+        _INLINE_MATH.match(text, start)
+        if opening == "$"
+        else _MATH_CLOSERS[opening].search(text, start)
+    )
+    return match.end() if match else None
 
 
 def _directive(comment: str, offset: int) -> Directive | None:
@@ -126,9 +189,19 @@ def mask_text(text: str, *, markdown: bool = True) -> Mask:
     """Replace protected characters with NUL, retaining CR, LF and length."""
     output = list(text)
     directives: list[Directive] = []
+    line_starts = None
 
     def protect(start: int, end: int) -> None:
         output[start:end] = re.sub(r"[^\r\n]", "\0", text[start:end])
+
+    def add_directive(start: int, body: str, *, closed: bool) -> None:
+        nonlocal line_starts
+        if directive := _directive(body, start):
+            if line_starts is None:
+                line_starts = [0, *(match.end() for match in _NEWLINE.finditer(text))]
+            line_start = line_starts[bisect_right(line_starts, start) - 1]
+            if not INDENTED.match(text, line_start):
+                directives.append(directive if closed else Directive(start, ()))
 
     offset = 0
     pattern = _MARKDOWN if markdown else _PLAIN
@@ -156,12 +229,10 @@ def mask_text(text: str, *, markdown: bool = True) -> Mask:
             case "comment":
                 closing_offset = text.find("-->", end)
                 if closing_offset == -1:
-                    if directive := _directive(text[end:], start):
-                        directives.append(Directive(directive.offset, ()))
+                    add_directive(start, text[end:], closed=False)
                     end = len(text)
                 else:
-                    if directive := _directive(text[end:closing_offset], start):
-                        directives.append(directive)
+                    add_directive(start, text[end:closing_offset], closed=True)
                     end = closing_offset + 3
             case "code":
                 if (closing_offset := _code_end(text, end, end - start)) is None:
@@ -174,10 +245,7 @@ def mask_text(text: str, *, markdown: bool = True) -> Mask:
                         closer = re.compile(rf"</{raw[1]}[ \t]*>", re.IGNORECASE).search(text, end)
                         end = closer.end() if closer else len(text)
             case "link":
-                if (closing_offset := _balanced(text, end - 1, "(", ")")) is None:
-                    offset = end
-                    continue
-                end = closing_offset
+                end = _link_end(text, end)
             case "environment":
                 closing_offset = text.find("\\end" + match[0][6:], end)
                 end = closing_offset + len(match[0]) - 2 if closing_offset != -1 else len(text)
@@ -191,6 +259,8 @@ def mask_text(text: str, *, markdown: bool = True) -> Mask:
                     if end == len(text) or text[end] != "{":
                         break
                     if (closing_offset := _balanced(text, end, "{", "}")) is None:
+                        newline = _NEWLINE.search(text, end)
+                        end = newline.start() if newline else len(text)
                         break
                     end = closing_offset
             case "url":
