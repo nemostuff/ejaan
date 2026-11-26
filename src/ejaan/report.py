@@ -1,16 +1,33 @@
 import json
 import re
 from bisect import bisect_right
+from collections.abc import Iterator
 from dataclasses import InitVar, dataclass, field
+from typing import TypedDict
 
-from .rules import Finding
+from .rules import Finding, FindingSeverity
 
 _NEWLINE = re.compile(r"\r\n|\r|\n")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]"
+)
 
 
 def terminal_text(value: str) -> str:
-    return _CONTROL.sub("?", value)
+    return _CONTROL.sub("?", value).replace("##[", "##?")
+
+
+class FindingRow(TypedDict):
+    rule: str
+    severity: FindingSeverity
+    message: str
+    line: int
+    column: int
+    end_line: int
+    end_column: int
+    start: int
+    end: int
+    fixable: bool
 
 
 @dataclass
@@ -29,7 +46,7 @@ class FileReport:
         line = bisect_right(self._starts, offset)
         return line, offset - self._starts[line - 1] + 1
 
-    def rows(self):
+    def rows(self) -> Iterator[FindingRow]:
         for finding in self.findings:
             line, column = self._position(finding.start)
             end_line, end_column = self._position(finding.end)
@@ -71,7 +88,7 @@ def render(reports: list[FileReport], format_name: str, *, color: bool = False) 
                 "summary": summary,
             },
             indent=2,
-        )
+        ).replace("##[", r"##\u005b")
 
     lines = []
     for report in reports:
@@ -87,8 +104,8 @@ def render(reports: list[FileReport], format_name: str, *, color: bool = False) 
                     f"title=ejaan/{row['rule']}::{_github_escape(message)}"
                 )
             else:
-                path = report.path
-                if path.startswith("::"):
+                path = terminal_text(report.path)
+                if path.lstrip().startswith("::"):
                     path = "./" + path
                 item = terminal_text(
                     f"{path}:{row['line']}:{row['column']}  {severity}  {row['rule']}  {message}"

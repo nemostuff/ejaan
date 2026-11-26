@@ -7,9 +7,10 @@ from typing import Literal
 from unicodedata import category
 
 from .data import standard_words
-from .mask import INDENTED, mask_text
+from .mask import INDENTED_CODE, mask_text
 
-Severity = Literal["error", "warn", "off"]
+FindingSeverity = Literal["error", "warn"]
+Severity = Literal[FindingSeverity, "off"]
 EYD = "https://ejaan.kemendikdasmen.go.id/eyd/"
 _KATA = EYD + "penulisan-kata/"
 _TANDA = EYD + "penggunaan-tanda-baca/"
@@ -17,12 +18,17 @@ _WORD = r"[^\W\d_]"
 _BEFORE = r"(?<![\w@/#'\u2019-])"
 _AFTER = r"(?![\w@/#'\u2019-])"
 _NEWLINE = re.compile(r"\r\n|\r|\n")
+_QUOTE = r"(?> {0,3}>[ \t]?)*"
+_ATX_HEADING = re.compile(
+    rf"{_QUOTE} {{0,3}}(?:(?:[-+*]|\d+[.)])[ \t]+)?\#{{1,6}}(?=[ \t]|\r|\n|\Z)"
+)
+_SETEXT_UNDERLINE = re.compile(rf"{_QUOTE} {{0,3}}(?:=+|-+)[ \t]*(?=[\r\n]|\Z)")
 
 
 @dataclass(frozen=True)
 class Finding:
     rule: str
-    severity: Severity
+    severity: FindingSeverity
     start: int
     end: int
     message: str
@@ -148,13 +154,20 @@ _PATTERNS: dict[str, tuple[tuple[re.Pattern[str], Replacement], ...]] = {
     "spasi-tanda": (
         (re.compile(rf"(?<={_WORD})[ \t]+([,;:.!?])(?![,;:.!?])(?=[ \t\r\n]|\Z)"), lambda m: m[1]),
     ),
-    "spasi-sesudah": ((re.compile(rf"(?<={_WORD})[,;](?={_WORD})"), lambda m: m[0] + " "),),
+    "spasi-sesudah": (
+        (re.compile(rf"(?<={_WORD}{{2}})[,;](?={_WORD}{{2}})"), lambda m: m[0] + " "),
+    ),
     "spasi-ganda": ((re.compile(rf"(?<={_WORD}) {{2,}}(?={_WORD})"), lambda _: " "),),
     "kata-berulang": (
-        (re.compile(rf"{_BEFORE}({_WORD}{{2,}})[ \t]+\1{_AFTER}", re.IGNORECASE), lambda _: None),
+        (
+            re.compile(
+                rf"{_BEFORE}(?!(?:had|that)[ \t])({_WORD}{{2,}})[ \t]+\1{_AFTER}", re.IGNORECASE
+            ),
+            lambda _: None,
+        ),
     ),
     "angka": (
-        (re.compile(r"(?<=\d)[ \t]+%(?!\w|[ \t]+\d)"), lambda _: "%"),
+        (re.compile(rf"(?<=\d)[ \t]+%(?!\w|[ \t]+(?:\d|{_WORD}(?!\w)))"), lambda _: "%"),
         (
             re.compile(rf"{_BEFORE}([12]\d{{3}})['\u2019]([aA][nN]){_AFTER}"),
             lambda m: f"{m[1]}-{m[2]}",
@@ -165,7 +178,7 @@ _PATTERNS: dict[str, tuple[tuple[re.Pattern[str], Replacement], ...]] = {
         ),
     ),
     "gaya-tanda-pisah": ((re.compile("\u2014"), lambda _: None),),
-    "gaya-elipsis": ((re.compile(r"(?<=[^\W\d_])(?<!\.\.)\.{3}(?![\d.])"), lambda _: "…"),),
+    "gaya-elipsis": ((re.compile(rf"(?<={_WORD})\.{{3}}(?![\d.])"), lambda _: "…"),),
 }
 
 
@@ -185,7 +198,7 @@ def _literal_pattern(keys: tuple[str, ...]) -> re.Pattern[str]:
         re.escape(word).replace(r"\ ", "[ \t]+")
         for word in sorted(keys, key=lambda w: (-len(w), w))
     ]
-    return re.compile(rf"{_BEFORE}(?:{'|'.join(choices)}){_AFTER}", re.IGNORECASE)
+    return re.compile(rf"{_BEFORE}(?<!\w\.)(?:{'|'.join(choices)}){_AFTER}(?!\.\w)", re.IGNORECASE)
 
 
 def _literal_findings(
@@ -248,7 +261,12 @@ def check_text(
             if (line, name) in suppressed:
                 continue
             line_start = breaks[line - 1] if line else 0
-            if markdown and replacement is not None and INDENTED.match(text, line_start):
-                replacement = None
+            if markdown and replacement is not None:
+                if (
+                    INDENTED_CODE.match(text, line_start)
+                    or _ATX_HEADING.match(text, line_start)
+                    or (line < len(breaks) and _SETEXT_UNDERLINE.match(text, breaks[line]))
+                ):
+                    replacement = None
             findings.append(Finding(name, severity, start, end, message, replacement))
     return sorted(findings, key=lambda finding: (finding.start, finding.end, finding.rule))

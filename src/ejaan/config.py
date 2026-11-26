@@ -1,5 +1,7 @@
 import os
+import stat
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from pathlib import Path
@@ -13,7 +15,7 @@ class ConfigError(ValueError):
     pass
 
 
-def validate_rules(names: list[str] | tuple[str, ...]) -> None:
+def validate_rules(names: Iterable[str]) -> None:
     for name in names:
         if name not in RULES:
             matches = get_close_matches(name, RULES, n=1)
@@ -80,7 +82,10 @@ def _words(value: str, label: str) -> str:
 
 def _read_config(path: Path, *, pyproject: bool) -> Config | None:
     try:
-        with path.open("rb") as stream:
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ConfigError("konfigurasi bukan berkas biasa")
             document = tomllib.load(stream)
         if pyproject:
             table = document.get("tool", {})

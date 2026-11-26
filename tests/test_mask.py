@@ -15,6 +15,7 @@ from ejaan.mask import Directive, mask_text
         ("awal ``salah `\r\nsalah`` akhir", "``salah `\r\nsalah``"),
         ("awal\n```salah```\nakhir", "```salah```"),
         ("---\r\nsalah: true\n---\nakhir", "---\r\nsalah: true\n---"),
+        ("---\r\nsalah: true\n...\nakhir", "---\r\nsalah: true\n..."),
         ("+++\rsalah = true\r+++\rakhir", "+++\rsalah = true\r+++"),
         ("awal <!-- salah\n```\nsalah --> akhir", "<!-- salah\n```\nsalah -->"),
         ('awal <a title="> salah">akhir', '<a title="> salah">'),
@@ -22,12 +23,19 @@ from ejaan.mask import Directive, mask_text
         ("awal (https://ex.test/a(salah)), akhir", "https://ex.test/a(salah)"),
         ("awal <https://example.com/salah> akhir", "<https://example.com/salah>"),
         ("awal salah@example.com, akhir", "salah@example.com"),
+        ('awal "salah"@example.com, akhir', '"salah"@example.com'),
+        ("awal +salah@example.com, akhir", "+salah@example.com"),
         ("[awal](dir/a(salah).md) akhir", "](dir/a(salah).md)"),
+        (
+            '[awal](\r\n  /salah\n  "salah )"\n) akhir',
+            '](\r\n  /salah\n  "salah )"\n)',
+        ),
         ('[awal](<a)b> "salah ) salah") akhir', '](<a)b> "salah ) salah")'),
         ("[awal](path 'salah ) salah') akhir", "](path 'salah ) salah')"),
         ("[awal](path (salah (salah))) akhir", "](path (salah (salah)))"),
         ("[awal][salah] akhir", "][salah]"),
         ("awal\n[salah]: /url\nakhir", "[salah]: /url"),
+        ('awal\n[salah]:\r\n  salah\r\n  "salah"\nakhir', '[salah]:\r\n  salah\r\n  "salah"'),
         ("awal\n| :--- | ---: |\nakhir", "| :--- | ---: |"),
         ("awal $salah$ akhir", "$salah$"),
         ("awal $$\nsalah\n$$ akhir", "$$\nsalah\n$$"),
@@ -94,3 +102,8 @@ def test_deep_quote_prefix_and_unclosed_link():
     prefix = "> " * 5_000
     assert mask_text(prefix + "akhir").text == prefix + "akhir"
     assert mask_text("[awal" + "](" * 10_000 + "\nakhir").text.endswith("\nakhir")
+
+
+def test_missing_display_math_does_not_hide_subsequent_prose():
+    text = "\\[ " * 30_000 + "akhir"
+    assert mask_text(text).text == text

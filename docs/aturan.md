@@ -19,7 +19,8 @@ Aturan kata depan, akhiran `-nya`, dan partikel `pun` memakai daftar terbatas
 berdasarkan [EYD V](https://ejaan.kemendikdasmen.go.id/eyd/). Bentuk seperti
 `sekali pun`, `mau pun`, dan `adapun` tidak ditebak dari konteks. Aturan angka
 tidak merapikan semua format bilangan, dan `spasi-sesudah` hanya menambah
-spasi setelah koma atau titik koma yang langsung mengapit huruf. Opsi gaya
+spasi setelah koma atau titik koma yang langsung mengapit sekurangnya dua
+huruf pada tiap sisi agar notasi seperti `x,y` tetap utuh. Opsi gaya
 tidak menandakan bahwa bentuk asli dilarang oleh EYD.
 
 ## Menambah pasangan kata

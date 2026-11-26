@@ -100,8 +100,37 @@ def test_bad_suppression(body):
 
 
 def test_mixed_case_and_indented_markdown_are_report_only():
-    assert all(item.replacement is None for item in check_text("prakTek\n    praktek"))
+    text = "prakTek\n    praktek\n-     praktek\n>     praktek"
+    findings = check_text(text)
+    assert len(findings) == 4 and all(item.replacement is None for item in findings)
     assert check_text("    praktek", markdown=False)[0].replacement == "praktik"
+
+
+@pytest.mark.parametrize("heading", ["# Praktek", "Praktek\n======", "> ## Praktek", "- # Praktek"])
+def test_fix_preserves_heading_anchors(heading):
+    text = f"{heading}\n\n[Tautan](#praktek)\n\nPraktek dilanjutkan besok."
+    findings = check_text(text)
+    assert [item.replacement for item in findings] == [None, "Praktik"]
+    assert apply_fixes(text, findings) == text.replace("Praktek dilanjutkan", "Praktik dilanjutkan")
+
+
+def test_programming_modulo_operand_is_not_a_percentage():
+    assert not check_text("Hitung 10 % x atau 10 % 3.")
+    assert apply_fixes("Galat 10 % dari nilai.", check_text("Galat 10 % dari nilai.")) == (
+        "Galat 10% dari nilai."
+    )
+
+
+def test_notation_and_grammatical_english_repetition():
+    assert not check_text("Koordinat x,y,z memakai komponen R,G,B.")
+    assert not check_text("They had had the same setup. We know that that will work.")
+
+
+def test_literal_rules_do_not_rewrite_dotted_identifiers_or_filenames():
+    text = "Baca praktek.csv dari modul arsip.praktek. Praktek selesai."
+    assert apply_fixes(text, check_text(text)) == (
+        "Baca praktek.csv dari modul arsip.praktek. Praktik selesai."
+    )
 
 
 def test_fix_prefers_leftmost_then_longest():

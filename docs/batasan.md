@@ -7,8 +7,8 @@
   berindentasi boleh dilaporkan, tetapi tidak diubah otomatis. Untuk kode yang
   tidak boleh diperiksa, gunakan fence.
 - Tujuan tautan dan ID referensi dilindungi. Teks dalam kurung siku yang bisa
-  menjadi ID referensi dilewati. Mengubah judul dengan `--fix` dapat mengubah
-  anchor yang dibuat renderer; tautan menuju anchor tidak ditulis ulang.
+  menjadi ID referensi dilewati. Judul Markdown yang dikenali hanya
+  dilaporkan agar anchor yang dibuat renderer tetap berlaku.
 - Sintaks LaTeX sederhana di Markdown dilindungi. Dokumen `.tex` utuh belum
   didukung. Tanda `%` yang mengawali baris Markdown dianggap komentar TeX.
 - Ejaan tidak dideteksi berdasarkan bahasa dokumen. Kutipan, nama, atau istilah
@@ -17,6 +17,12 @@
 - Bentuk dengan huruf besar dan kecil yang bercampur, misalnya `prakTek`,
   dilaporkan tanpa perbaikan. Kata berulang juga hanya dilaporkan, karena
   pengulangan bisa disengaja.
+- Tulis contoh kode dan data teknis dengan backtick atau fence. Tanda baca
+  dalam CSV, ekspresi yang ditulis sebagai prosa, atau nama teknis yang mirip
+  kata biasa bisa dianggap temuan.
+- Auto-fix menolak hard link dan mendeteksi perubahan berkas sebelum
+  penggantian atomik. Pemeriksaan ini bukan penguncian terhadap proses lain;
+  hindari menulis berkas yang sama secara bersamaan.
 - Baris dan kolom dihitung mulai dari satu. Kolom dihitung dalam code point
   Unicode; editor yang memakai UTF-16 dapat menghitungnya berbeda.
 

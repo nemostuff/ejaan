@@ -7,6 +7,7 @@ import stat
 import sys
 from importlib.metadata import version
 from pathlib import Path
+from typing import NoReturn
 
 from .config import Config, ConfigError, load_config, validate_rules
 from .fix import apply_fixes, file_fingerprint, write_atomic
@@ -21,10 +22,16 @@ _SKIP_DIRECTORIES = set(
 )
 _MAX_BYTES = 1024 * 1024
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
+_READ_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         raise ConfigError(message)
 
 
@@ -138,7 +145,7 @@ def _read(path: Path) -> tuple[bytes, os.stat_result]:
         raise OSError("bukan berkas biasa")
     if info.st_size > _MAX_BYTES:
         return b"", info
-    with path.open("rb") as stream:
+    with os.fdopen(os.open(path, _READ_FLAGS), "rb") as stream:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode) or file_fingerprint(opened) != file_fingerprint(info):
             raise OSError("berkas berubah sebelum dibaca")
@@ -166,7 +173,7 @@ def _unified_diff(path: str, before: str, after: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        args = _parser().parse_args(argv)
+        args = _parser().parse_intermixed_args(argv)
         if args.list_rules:
             for name, rule in RULES.items():
                 fixable = "tersedia" if rule.fixable else "tidak tersedia"

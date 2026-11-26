@@ -67,11 +67,25 @@ def test_terminal_text_replaces_controls():
     assert "name?.md:1:1  warn  angka  ?message?" in result
 
 
-def test_text_path_cannot_start_a_github_command():
-    output = render(
-        [FileReport("::notice::x.md", "x", [Finding("angka", "warn", 0, 1, "x")])], "text"
-    )
-    assert output.startswith("./::notice::x.md:1:1")
+@pytest.mark.parametrize("path", ["::notice::x.md", "  ::notice::x.md"])
+def test_text_path_cannot_start_a_github_command(path):
+    output = render([FileReport(path, "x", [Finding("angka", "warn", 0, 1, "x")])], "text")
+    assert output.startswith(f"./{path}:1:1")
+
+
+def test_legacy_command_is_neutralized_without_changing_json_data():
+    path = "docs/x##[error]payload.md"
+    reports = [FileReport(path, "x", [Finding("angka", "warn", 0, 1, "x")])]
+    for format_name in ("text", "github", "json"):
+        assert "##[" not in render(reports, format_name)
+    assert json.loads(render(reports, "json"))["files"][0]["path"] == path
+
+
+def test_diff_context_does_not_emit_legacy_commands(capsys):
+    Path("contoh.txt").write_text("##[error]lampiran\npraktek\n", encoding="utf-8")
+    assert main(["--diff"]) == 1
+    output = capsys.readouterr().out
+    assert "##[" not in output and "+praktik" in output
 
 
 def test_fix_preserves_bom_line_endings_and_mode():
@@ -162,6 +176,36 @@ def test_atomic_write_detects_changed_file():
     assert sorted(p.name for p in path.parent.iterdir()) == [".git", "watched.md"]
 
 
+def test_fix_refuses_to_break_hard_links(capsys):
+    source = Path("orig.md")
+    alias = Path("alias.md")
+    source.write_bytes(b"praktek")
+    try:
+        os.link(source, alias)
+    except OSError:
+        pytest.skip("hard link tidak tersedia")
+    assert main([str(alias), "--fix"]) == 2
+    assert "hard link" in capsys.readouterr().err
+    assert source.samefile(alias) and alias.read_bytes() == b"praktek"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="butuh FIFO POSIX")
+def test_reader_rejects_fifo_swapped_after_stat(monkeypatch, capsys):
+    path = Path("salah.md")
+    path.write_bytes(b"praktek")
+    real_open = os.open
+
+    def replace_then_open(name, flags):
+        name.unlink()
+        os.mkfifo(name)
+        assert flags & os.O_NONBLOCK
+        return real_open(name, flags)
+
+    monkeypatch.setattr(os, "open", replace_then_open)
+    assert main([str(path)]) == 2
+    assert "berkas berubah sebelum dibaca" in capsys.readouterr().err
+
+
 def test_invalid_suppression_blocks_edits_even_if_other_files_are_fixed(capsys):
     bad = Path("bad.md")
     bad.write_text("praktek <!-- ejaan: ignore=kata-tipu -->")
@@ -199,6 +243,20 @@ def test_explicit_config_normalizes_parent_components():
     Path("valid.md").write_text("praktik")
     Path("ejaan.toml").write_text('exclude = ["old.md"]\n')
     assert main(["--config", "docs/../ejaan.toml"]) == 0
+
+
+def test_options_can_appear_between_paths():
+    for name in ("a.md", "b.md"):
+        Path(name).write_bytes(b"praktek")
+    assert main(["a.md", "--fix", "b.md"]) == 0
+    assert Path("a.md").read_bytes() == Path("b.md").read_bytes() == b"praktik"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="butuh FIFO POSIX")
+def test_config_rejects_fifo(capsys):
+    os.mkfifo("ejaan.toml")
+    assert main([]) == 2
+    assert "konfigurasi bukan berkas biasa" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

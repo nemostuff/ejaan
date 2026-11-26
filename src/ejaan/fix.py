@@ -19,10 +19,20 @@ def apply_fixes(text: str, findings: Iterable[Finding]) -> str:
 
 
 def file_fingerprint(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_nlink,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
 
 
 def write_atomic(path: Path, content: bytes, original: os.stat_result) -> None:
+    if original.st_nlink > 1:
+        raise OSError("berkas memiliki hard link")
     mode = stat.S_IMODE(original.st_mode)
     if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH) or not os.access(path, os.W_OK):
         raise PermissionError("berkas hanya dapat dibaca")
