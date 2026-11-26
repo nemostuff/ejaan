@@ -3,13 +3,20 @@
 Pemeriksa ejaan bahasa Indonesia untuk Markdown dan teks biasa. Berjalan
 offline, tanpa dependensi runtime, dengan aturan yang bisa diperiksa sumbernya.
 
-## Coba dari repo
+## Instal dari PyPI
 
-Gunakan Python 3.11+ dan [uv](https://docs.astral.sh/uv/).
+Butuh Python 3.11+. Paket tersedia di [PyPI](https://pypi.org/project/ejaan/);
+catatan dan berkas rilis tersedia di [GitHub Releases](https://github.com/nemostuff/ejaan/releases).
 
 ```sh
-uv sync --locked
-uv run ejaan README.md docs
+uvx ejaan laporan.md
+```
+
+Untuk memasang command `ejaan`, pilih `uv tool install ejaan` atau
+`pipx install ejaan`, lalu jalankan:
+
+```sh
+ejaan laporan.md
 ```
 
 Contoh: jika `laporan.md` berisi `Praktek dilakukan dirumah.`, hasilnya:
@@ -22,14 +29,21 @@ laporan.md:1:19  error  kata-depan  'dirumah' → 'di rumah'
 ```
 
 ```sh
-uv run ejaan laporan.md --diff
-uv run ejaan laporan.md --fix
-uv run ejaan --list-rules
-uv run ejaan --explain kata-depan
+ejaan laporan.md --diff
+ejaan laporan.md --fix
+ejaan --list-rules
+ejaan --explain kata-depan
 ```
 
-Setelah paket terbit di PyPI, jalankan `uvx ejaan laporan.md` atau
-pasang command dengan `pipx install ejaan`.
+## Coba dari repo
+
+Dari checkout repo, gunakan [uv](https://docs.astral.sh/uv/) untuk memasang
+dependensi pengembangan dan menjalankan `ejaan` dari source:
+
+```sh
+uv sync --locked
+uv run --locked ejaan README.md docs
+```
 
 ## Aturan dan konfigurasi
 
@@ -102,7 +116,7 @@ Untuk melaporkan false positive atau mengusulkan pasangan kata, lihat
 Lisensi: [MIT](LICENSE).
 
 Rilis memakai workflow `Release` yang dijalankan manual dari `main` untuk
-tag versi yang sudah ada. Sebelum rilis pertama, cek ulang nama `ejaan` dan
-daftarkan Trusted Publisher di PyPI untuk `nemostuff/ejaan`, workflow
-`release.yml`, dan environment `pypi`. Buat environment tersebut di GitHub
-dan batasi deployment ke `main`; verifikasi CI pada commit yang akan dirilis.
+tag versi yang sudah ada, setelah CI untuk commit rilis lulus. Publikasi
+memakai Trusted Publishing dengan environment `pypi`. Setelah publikasi,
+jalankan workflow `PyPI smoke` dengan nomor versi tanpa awalan `v` untuk
+menguji paket yang terbit di Linux, Windows, dan macOS.

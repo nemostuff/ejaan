@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (belum dirilis)
+## 0.1.1 (2026-11-26)
 
 - Perbaiki pemeriksaan metadata berkas pada Windows. Pemeriksaan sebelum
   auto-fix membandingkan metadata path dan descriptor secara terpisah agar
