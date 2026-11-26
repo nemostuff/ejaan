@@ -176,6 +176,23 @@ def test_atomic_write_detects_changed_file():
     assert sorted(p.name for p in path.parent.iterdir()) == [".git", "watched.md"]
 
 
+def test_fix_accepts_different_ctime_for_path_and_descriptor(monkeypatch):
+    path = Path("laporan.md")
+    path.write_bytes(b"praktek")
+    original_fstat = os.fstat
+
+    def descriptor_stat(fd):
+        result = original_fstat(fd)
+        return os.stat_result(
+            tuple(result),
+            {"st_mtime_ns": result.st_mtime_ns, "st_ctime_ns": result.st_ctime_ns + 1_000},
+        )
+
+    monkeypatch.setattr(os, "fstat", descriptor_stat)
+    assert main(["--no-config", str(path), "--fix"]) == 0
+    assert path.read_bytes() == b"praktik"
+
+
 def test_fix_refuses_to_break_hard_links(capsys):
     source = Path("orig.md")
     alias = Path("alias.md")

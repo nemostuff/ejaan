@@ -147,12 +147,17 @@ def _read(path: Path) -> tuple[bytes, os.stat_result]:
         return b"", info
     with os.fdopen(os.open(path, _READ_FLAGS), "rb") as stream:
         opened = os.fstat(stream.fileno())
-        if not stat.S_ISREG(opened.st_mode) or file_fingerprint(opened) != file_fingerprint(info):
+        # Windows can report different ctime values for a path and its open descriptor.
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or not os.path.samestat(info, opened)
+            or file_fingerprint(path.lstat()) != file_fingerprint(info)
+        ):
             raise OSError("berkas berubah sebelum dibaca")
         content = stream.read(_MAX_BYTES + 1)
         if file_fingerprint(os.fstat(stream.fileno())) != file_fingerprint(opened):
             raise OSError("berkas berubah selama dibaca")
-        return content, opened
+        return content, info
 
 
 def _unified_diff(path: str, before: str, after: str) -> str:
