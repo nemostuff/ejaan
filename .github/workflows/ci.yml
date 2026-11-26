@@ -29,6 +29,62 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
+      - name: Capture Windows file metadata
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          uv run --locked python - <<'PY'
+          import json
+          import os
+          from collections import Counter
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          fields = (
+              "st_ino", "st_dev", "st_mode", "st_nlink", "st_size", "st_mtime_ns",
+              "st_ctime_ns", "st_birthtime_ns",
+          )
+          counts = Counter()
+          samples = {}
+          with TemporaryDirectory() as temp:
+              root = Path(temp)
+              for index in range(128):
+                  source = root / f"{index}{'.cmd' if index % 4 == 0 else '.md'}"
+                  source.write_bytes(b"praktek\r\n")
+                  kind = "ordinary"
+                  if index % 4 == 1:
+                      edited = root / "edit.tmp"
+                      edited.write_bytes(b"\xef\xbb\xbfpraktek\r\n")
+                      os.replace(edited, source)
+                      kind = "replaced"
+                  elif index % 4 == 2:
+                      os.link(source, root / f"{index}.link")
+                      kind = "hard-linked"
+                  before = source.lstat()
+                  with source.open("rb") as stream:
+                      descriptor = os.fstat(stream.fileno())
+                      path_stat = source.stat()
+                      after = source.lstat()
+                      stream.read()
+                      final_descriptor = os.fstat(stream.fileno())
+                  difference = tuple(
+                      field for field in fields
+                      if getattr(before, field) != getattr(descriptor, field)
+                  )
+                  key = (source.suffix, kind, difference)
+                  counts[key] += 1
+                  if key not in samples:
+                      samples[key] = {
+                          name: {field: getattr(info, field) for field in fields}
+                          for name, info in (
+                              ("lstat-before", before), ("stat", path_stat),
+                              ("lstat-after", after), ("fstat-before-read", descriptor),
+                              ("fstat-after-read", final_descriptor),
+                          )
+                      }
+              for key, sample in samples.items():
+                  print(json.dumps({"case": key, "count": counts[key], "sample": sample}))
+          PY
       - run: uv run --locked pytest -q
       - run: uv run --locked ejaan
       - run: uv build
