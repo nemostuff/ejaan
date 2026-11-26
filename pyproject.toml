@@ -12,6 +12,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
 
+[project.scripts]
+ejaan = "ejaan.cli:run"
+
 [project.urls]
 Repository = "https://github.com/nemostuff/ejaan"
 Issues = "https://github.com/nemostuff/ejaan/issues"
