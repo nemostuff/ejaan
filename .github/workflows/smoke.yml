@@ -1,0 +1,115 @@
+name: PyPI smoke
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published PyPI version (MAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install and smoke-test the published wheel
+        shell: bash
+        env:
+          EJAAN_VERSION: ${{ inputs.version }}
+        run: |
+          python -I - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+          import venv
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          version = os.environ["EJAAN_VERSION"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Provide a PyPI version in MAJOR.MINOR.PATCH format.")
+
+          with tempfile.TemporaryDirectory() as temporary:
+              root = Path(temporary)
+              environment = root / "venv"
+              venv.EnvBuilder(with_pip=True).create(environment)
+              windows = os.name == "nt"
+              bin_dir = environment / ("Scripts" if windows else "bin")
+              python = bin_dir / ("python.exe" if windows else "python")
+              ejaan = bin_dir / ("ejaan.exe" if windows else "ejaan")
+              report = root / "install.json"
+              subprocess.run(
+                  [
+                      str(python), "-I", "-m", "pip", "--isolated", "install",
+                      "--index-url", "https://pypi.org/simple", "--no-cache-dir",
+                      "--only-binary=:all:", "--report", str(report), f"ejaan=={version}",
+                  ],
+                  check=True,
+                  cwd=root,
+              )
+              [package] = json.loads(report.read_text(encoding="utf-8"))["install"]
+              source = urlsplit(package["download_info"]["url"])
+              assert source.scheme == "https" and source.hostname == "files.pythonhosted.org"
+              subprocess.run(
+                  [
+                      str(python), "-I", "-c",
+                      "from importlib.metadata import distribution; "
+                      "from pathlib import Path; "
+                      "import sys; "
+                      "package = distribution('ejaan'); "
+                      "assert package.version == sys.argv[1], package.version; "
+                      "assert not package.requires, package.requires; "
+                      "assert package.locate_file('').resolve().is_relative_to("
+                      "Path(sys.prefix).resolve())",
+                      version,
+                  ],
+                  check=True,
+                  cwd=root,
+              )
+
+              def run(*arguments, expected=0):
+                  result = subprocess.run(
+                      [str(ejaan), *arguments],
+                      capture_output=True,
+                      encoding="utf-8",
+                      cwd=root,
+                  )
+                  if result.returncode != expected:
+                      raise RuntimeError(
+                          f"{arguments} exited {result.returncode}, expected {expected}\n"
+                          f"{result.stdout}{result.stderr}"
+                      )
+                  return result.stdout
+
+              assert run("--version").strip() == f"ejaan {version}"
+              rules = run("--list-rules").splitlines()
+              assert any(line.startswith("kata-baku ") for line in rules), rules
+
+              document = root / "laporan.md"
+              original = b"\xef\xbb\xbfPraktek dilakukan dirumah.\r\nHasil dicatat.\r\n"
+              fixed = b"\xef\xbb\xbfPraktik dilakukan di rumah.\r\nHasil dicatat.\r\n"
+              document.write_bytes(original)
+              diff = run("--no-config", "--diff", str(document), expected=1)
+              assert "+Praktik dilakukan di rumah." in diff, diff
+              assert document.read_bytes() == original, "--diff modified the document"
+              run("--no-config", "--fix", str(document))
+              assert document.read_bytes() == fixed, "--fix changed the expected bytes"
+              before = document.stat()
+              run("--no-config", "--fix", str(document))
+              after = document.stat()
+              assert document.read_bytes() == fixed, "a second --fix modified the document"
+              assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+              print(f"ejaan {version}: PyPI wheel, zero dependencies, and CLI checks passed")
+          PY
